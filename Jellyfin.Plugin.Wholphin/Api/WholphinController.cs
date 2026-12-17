@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
-using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -82,29 +81,24 @@ public class WholphinController : ControllerBase
         }
     }
 
-    private static bool IsActive(HomeRowConfig row)
+    private bool IsActive(HomeRowConfig row)
     {
         if (string.IsNullOrWhiteSpace(row.Range))
         {
             return true;
         }
 
+        if (!row.TryGetDateRange(out var start, out var end))
+        {
+            logger.LogWarning("Skipping home row with invalid date range: {Range}", row.Range);
+            return false;
+        }
+
         var now = DateTime.Today;
         var today = new DateTime(2000, now.Month, now.Day);
-        var days = row
-            .Range.Split('-')
-            .Select(d =>
-                DateTime.ParseExact(
-                    d + " 2000",
-                    "MMMd yyyy",
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.AllowWhiteSpaces
-                )
-            )
-            .ToArray();
-        return days[0] <= days[^1]
-            ? days[0] <= today && today <= days[^1]
-            : days[0] <= today || today <= days[^1];
+        return start <= end
+            ? start <= today && today <= end
+            : start <= today || today <= end;
     }
 
     [HttpGet("config")]
@@ -144,11 +138,12 @@ public class WholphinController : ControllerBase
         try
         {
             p = WholphinPlugin.YamlDeserializer.Deserialize<HomePageSettings>(config.Value);
+            p?.ValidateRanges();
         }
         catch (Exception e)
         {
             logger.LogError(e, "Error parsing");
-            return BadRequest(e.Data.ToString());
+            return BadRequest(e.Message);
         }
         var toSave = WholphinPlugin.Instance!.Configuration;
         toSave.HomeConfig.HomePageSettings = p;
@@ -221,6 +216,7 @@ public class WholphinController : ControllerBase
         try
         {
             s = WholphinPlugin.YamlDeserializer.Deserialize<SeerrConfig>(config.Value);
+            WholphinPlugin.Instance!.Configuration.HomeConfig?.HomePageSettings?.ValidateRanges();
         }
         catch (Exception e)
         {
